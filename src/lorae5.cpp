@@ -11,7 +11,20 @@ LORAE5::LORAE5(String devEUI, String appEUI, String appKey, String devAddr, Stri
   this->appSKey = appSKey;
 }
 
-#if defined(ARDUINO_AVR_LEONARDO)
+#if defined(ARDUINO_ARCH_ESP8266)
+void LORAE5::setup_hardware(Stream* myDebugSerial, Stream* myLoRaSerial) {
+  unsigned long startTime = millis();
+  this->serialD = myDebugSerial;
+  this->serialL = myLoRaSerial;
+
+  // Both Stream* must already have begin() called by the sketch (see example below)
+  // If you want to call begin() here, cast if needed:
+  //  ((HardwareSerial*)this->serialD)->begin(115200);
+  //  ((SoftwareSerial*)this->serialL)->begin(9600);
+
+  while (millis() - startTime < 2000) ;
+}
+#elif defined(ARDUINO_AVR_LEONARDO)
 /// @brief Allow to set the hardware setup for our transmission
 /// @param myDebugSerial is the debug serial link
 /// @param myLoRaSerial is the LoRaE5 serial link
@@ -133,14 +146,14 @@ void LORAE5::setClass(uint8_t devClass){
 /// @param sf is the Spreading factor selected by the user
 void LORAE5::setSF(uint8_t sf){
   this->sf = sf;
-  if ((this->region) == EU868 || (this->region) == CN779 || (this->region) == EU433 || (this->region) == AU915 || (this->region) == CN470 || (this->region) == AS923 || (this->region) == KR920 || (this->region) == IN865 || (this->region) == RU864 || (this->region) == CN470PREQUEL || (this->region) == STE920){ 
+  if ((this->region) == EU868 || (this->region) == CN779 || (this->region) == EU433 || (this->region) == AU915 || (this->region) == CN470 || (this->region) == AS923 || (this->region) == KR920 || (this->region) == IN865 || (this->region) == RU864 || (this->region) == CN470PREQUEL || (this->region) == STE920){
   SERIAL_L("AT+DR=DR" + String(-sf+12));
   }
 
   if ((this->region) == US915 || (this->region) == US915HYBRID || (this->region) == AU915OLD){
   SERIAL_L("AT+DR=DR" + String(-sf+10));
   }
-
+  
   String response = (this->serialL)->readStringUntil('\n');
   readResponse(400,NO_DEBUG);   
 }
@@ -191,7 +204,7 @@ void LORAE5::setADR(bool adr){
 /// @brief Allow to set Device EUI
 /// @param deveui is the Device EUI
 void LORAE5::setDevEUI(String deveui){
-  SERIAL_L("AT+ID=DEVEUI," + devEUI);
+  SERIAL_L("AT+ID=DEVEUI," + deveui);
   readResponse(400,NO_DEBUG); 
 }
 
@@ -259,7 +272,7 @@ bool LORAE5::checkBoard(){
 bool LORAE5::join(){
   bool joined = false, failed = false, done = false;
   String response, strDevAddr;
-  uint32_t index;
+  int index;
 
   delay(2000);
   (this->serialL)->setTimeout(10000);
@@ -336,7 +349,7 @@ void LORAE5::sendPayloadUp(uint8_t* payloadUp, uint8_t sizePayloadUp) {
 void LORAE5::sendData(uint8_t* payloadUp, uint8_t sizePayloadUp){
   bool transmissionDone = false;
   String response;
-  uint32_t index;
+  int index;
   (this->serialL)->setTimeout(500);
 
   getSetSF();
@@ -397,7 +410,7 @@ void LORAE5::readResponse(uint32_t timeOut, bool debug){
 /// @param strCheck is the String we are looking for
 /// @param debug is to enable or disable the display
 /// @return if the requested string is present or not
-bool LORAE5::checkResponse(uint32_t timeOut, char *strCheck, bool debug){
+bool LORAE5::checkResponse(uint32_t timeOut, const char *strCheck, bool debug){
   uint32_t tstart = millis();
   uint8_t i=0, checkSize = strlen(strCheck);
   char c;
@@ -562,7 +575,7 @@ void LORAE5::printInfo(){
 /// @param sizePayloadDown is size of the downlink message
 /// @return Downlink data information (RET_T/RET_TIMEOUT/RET_DOWNLINK/RET_NO_DOWNLINK)
 uint8_t LORAE5::awaitForDownlinkClass_A(uint8_t* payloadDown, uint8_t* sizePayloadDown){
-  uint32_t index;  
+  int index;
   String response;
   bool isDoneReceived = false;
   bool isAckReceived = false;
@@ -584,7 +597,7 @@ uint8_t LORAE5::awaitForDownlinkClass_A(uint8_t* payloadDown, uint8_t* sizePaylo
 
     //Confirmed part
   if ((confirmed == true)){
-    if (index = response.indexOf("ACK Received") != -1 ){
+    if ((index = response.indexOf("ACK Received")) != -1 ){
       SERIAL_D("ACK received");
       isAckReceived = true;
     }
@@ -624,7 +637,7 @@ uint8_t LORAE5::awaitForDownlinkClass_A(uint8_t* payloadDown, uint8_t* sizePaylo
 /// @param sizePayloadDown is size of the downlink message
 /// @return Downlink data information (RET_T/RET_TIMEOUT/RET_DOWNLINK)
 uint8_t LORAE5::awaitForDownlinkClass_C(uint8_t* payloadDown, uint8_t* sizePayloadDown){
-  uint32_t index;
+  int index;
   String response;
   bool isDoneReceived = false;
   uint32_t startTime = millis();
@@ -676,6 +689,9 @@ uint8_t LORAE5::awaitForDownlinkClass_C(uint8_t* payloadDown, uint8_t* sizePaylo
     getChannelDown(response);
     return RET_DOWNLINK;
   }
+
+  // No downlink payload parsed
+  return RET_NO_DOWNLINK;
 }
 
 /// @brief Allow to wait and put the LoRaE5 module in Low Power mode ON/OFF
@@ -719,6 +735,9 @@ uint8_t LORAE5::sleep(){
         }
       }
     }
+
+    // Fallback (shouldn’t be reached)
+    return RET_TIMEOUT;
   }
 }
 
@@ -731,71 +750,71 @@ void LORAE5::setFrequencyBand(){
     response = (this->serialL)->readStringUntil('\n');
   }
 
-  if ((this->region) == US915){
+  else if ((this->region) == US915){
     SERIAL_L("AT+DR=US915");
     response = (this->serialL)->readStringUntil('\n');
   }
-  
-  if ((this->region) == US915HYBRID){
+
+  else if ((this->region) == US915HYBRID){
     SERIAL_L("AT+DR=US915HYBRID");
     response = (this->serialL)->readStringUntil('\n');
   }
 
-  if ((this->region) == CN779){
+  else if ((this->region) == CN779){
     SERIAL_L("AT+DR=CN779");
     response = (this->serialL)->readStringUntil('\n');
   }
 
-  if ((this->region) == EU433){
+  else if ((this->region) == EU433){
     SERIAL_L("AT+DR=EU433");
     response = (this->serialL)->readStringUntil('\n');
   }
 
-  if ((this->region) == AU915){
+  else if ((this->region) == AU915){
     SERIAL_L("AT+DR=AU915");
     response = (this->serialL)->readStringUntil('\n');
   }
 
-  if ((this->region) == AU915OLD){
+  else if ((this->region) == AU915OLD){
     SERIAL_L("AT+DR=AU915OLD");
     response = (this->serialL)->readStringUntil('\n');
   }
 
-  if ((this->region) == CN470){
+  else if ((this->region) == CN470){
     SERIAL_L("AT+DR=CN470");
     response = (this->serialL)->readStringUntil('\n');
   }
 
-  if ((this->region) == CN470PREQUEL){
+  else if ((this->region) == CN470PREQUEL){
     SERIAL_L("AT+DR=CN470PREQUEL");
     response = (this->serialL)->readStringUntil('\n');
   }
 
-  if ((this->region) == AS923){
+  else if ((this->region) == AS923){
     SERIAL_L("AT+DR=AS923");
     response = (this->serialL)->readStringUntil('\n');
   }
 
-  if ((this->region) == KR920){
+  else if ((this->region) == KR920){
     SERIAL_L("AT+DR=KR920");
     response = (this->serialL)->readStringUntil('\n');
   }
 
-  if ((this->region) == IN865){
+  else if ((this->region) == IN865){
     SERIAL_L("AT+DR=IN865");
     response = (this->serialL)->readStringUntil('\n');
   }
 
-  if ((this->region) == RU864){
+  else if ((this->region) == RU864){
     SERIAL_L("AT+DR=RU864");
     response = (this->serialL)->readStringUntil('\n');
   }
 
-  if ((this->region) == STE920){
+  else if ((this->region) == STE920){
     SERIAL_L("AT+DR=STE920");
     response = (this->serialL)->readStringUntil('\n');
   }
-
+    
   #if DEBUG_LEVEL == 5
   SERIAL_L("AT+CH");
   response = (this->serialL)->readStringUntil('\n');

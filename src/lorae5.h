@@ -17,7 +17,7 @@
 #define AU915OLD                13
 
 #define ABP                     0 
-#define OTAA     		            1
+#define OTAA                    1
 
 #define CLASS_A                 0
 #define CLASS_B                 1
@@ -58,15 +58,18 @@ private:
     uint8_t       portUp;
     uint8_t       portDown;
 
-#if defined(ARDUINO_AVR_LEONARDO) || defined(ARDUINO_WIO_TERMINAL)
+#if defined(ARDUINO_ARCH_ESP8266)
+    Stream*         serialD;   // debug (USB Serial)
+    Stream*         serialL;   // LoRa-E5 (SoftwareSerial)
+#elif defined(ARDUINO_AVR_LEONARDO) || defined(ARDUINO_WIO_TERMINAL)
     Serial_* serialD;
 #else
     HardwareSerial* serialD;
 #endif
 
 #if defined(ARDUINO_WIO_TERMINAL)
-    Uart* serialL;
-#else
+    Uart*           serialL;
+#elif !defined(ARDUINO_ARCH_ESP8266)
     HardwareSerial* serialL;
 #endif
 
@@ -81,7 +84,7 @@ private:
     uint32_t      FRAME_DELAY;
          
     void          readResponse(uint32_t timeOut, bool debug);
-    bool          checkResponse(uint32_t timeOut, char *strCheck, bool debug);
+    bool          checkResponse(uint32_t timeOut, const char *strCheck, bool debug);
     bool          checkBoard(void);
 
     void          setDevEUI(String deveui);
@@ -116,6 +119,8 @@ public:
     void          setup_hardware(Serial_* myDebugSerial, HardwareSerial* myLoRaSerial);
 #elif defined(ARDUINO_WIO_TERMINAL)
 void          setup_hardware(Serial_* myDebugSerial, Uart* myLoRaSerial);
+#elif defined(ARDUINO_ARCH_ESP8266)
+  void setup_hardware(Stream* myDebugSerial, Stream* myLoRaSerial);
 #else
     void          setup_hardware(HardwareSerial* myDebugSerial, HardwareSerial* myLoRaSerial);
 #endif
